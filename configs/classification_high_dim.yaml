@@ -1,0 +1,322 @@
+suite:
+  name: ctre_high_dim_classification
+  task: classification
+  objective: Test attention, grouping, PCA, imbalance handling, and p >> n behavior.
+  recommended_order:
+  - isolet
+  - har_smartphone
+  - internet_advertisements
+  - kddcup09_churn
+  - aps_failure
+  - gas_sensor_drift
+evaluation:
+  seeds:
+  - 42
+  - 52
+  - 62
+  - 72
+  - 82
+  primary_metrics:
+  - balanced_accuracy
+  - macro_f1
+  secondary_metrics:
+  - accuracy
+  - weighted_f1
+  - log_loss
+  report:
+  - mean
+  - std
+  leakage_rules:
+  - Fit imputation and scaling on the training split only.
+  - Fit CTRE numerical statistics on the training split only.
+  - Preserve official train/test splits when the dataset provides them.
+model_defaults:
+  token_dim: 16
+  n_heads: 4
+  n_layers: 2
+  ffn_factor: 2.0
+  dropout: 0.1
+  attn_dropout: 0.0
+  mask_ratio: 0.3
+  lambda_con: 0.5
+  n_members: 8
+  pca_variance_threshold: 0.95
+  pca_min_components: 1
+  grouping_eta: 0.3
+  grouping_tau: 1.0
+  lambda_reuse: 0.5
+  use_val_weights: true
+  ensemble_temperature: 1.0
+  use_group_reencoding: false
+  pretrain_epochs: 60
+  ensemble_base_epochs: 60
+  lr_pretrain: 0.001
+  lr_base: 0.001
+datasets:
+  isolet:
+    source:
+      provider: uci
+      dataset_id: 54
+      url: https://archive.ics.uci.edu/dataset/54/isolet
+      loader: ucimlrepo.fetch_ucirepo
+    shape:
+      n_samples: 7797
+      n_features: 617
+      n_classes: 26
+    characteristics:
+    - real
+    - multiclass
+    - no_missing_values
+    - speaker_independent_test
+    target: spoken_letter
+    preprocessing:
+      numerical_missing: none
+      scaling: ctre_internal_train_statistics
+      remap_labels_to_zero_based: true
+    split:
+      method: official
+      official_train_size: 6238
+      official_test_size: 1559
+      official_order: train_then_test
+      train_files:
+      - isolet1
+      - isolet2
+      - isolet3
+      - isolet4
+      test_files:
+      - isolet5
+      validation_fraction_from_train: 0.1
+      validation_stratified: true
+    overrides:
+      token_dim: 4
+      group_size: 24
+      use_group_reencoding: true
+      batch_size: 8
+      encode_batch_size: 8
+      pretrain_epochs: 60
+      ensemble_base_epochs: 60
+    notes: This is the heaviest classification run; monitor attention-memory usage
+      closely.
+  har_smartphone:
+    source:
+      provider: uci_har_official
+      dataset_id: 240
+      url: https://archive.ics.uci.edu/dataset/240/human+activity+recognition+using+smartphones
+      download_url: https://archive.ics.uci.edu/static/public/240/human+activity+recognition+using+smartphones.zip
+    shape:
+      n_samples: 10299
+      n_features: 561
+      n_classes: 6
+      official_train_size: 7352
+      official_test_size: 2947
+    characteristics:
+    - real
+    - high_dimensional
+    - multiclass
+    - no_missing_values
+    - subject_disjoint_test
+    target: activity
+    preprocessing:
+      numerical_missing: none
+      scaling: ctre_internal_train_statistics
+      remove_constant_features: true
+      remap_observed_labels_to_zero_based: true
+    split:
+      method: official
+      official_train_size: 7352
+      official_test_size: 2947
+      official_order: train_then_test
+      validation_fraction_from_train: 0.1
+      validation_stratified: true
+    overrides:
+      token_dim: 4
+      n_heads: 1
+      group_size: 24
+      use_group_reencoding: true
+      use_class_balanced_loss: true
+      batch_size: 8
+      encode_batch_size: 8
+      base_learner_batch: 512
+      pretrain_epochs: 60
+      ensemble_base_epochs: 60
+    notes: Preserve the official subject-disjoint train/test split.
+  internet_advertisements:
+    source:
+      provider: uci_internet_ads
+      dataset_id: 51
+      url: https://archive.ics.uci.edu/dataset/51/internet+advertisements
+      download_url: https://archive.ics.uci.edu/static/public/51/internet+advertisements.zip
+    shape:
+      n_samples: 3279
+      n_features: 1558
+      n_classes: 2
+      n_continuous_features: 3
+      n_binary_features: 1555
+    characteristics:
+    - real
+    - binary
+    - categorical
+    - very_high_dimensional
+    - sparse
+    - missing_values
+    - class_imbalance
+    target: class
+    preprocessing:
+      numerical_missing: median_train_only
+      categorical_missing: explicit_missing_level_train_only
+      remove_all_missing_features: true
+      remove_constant_features: true
+      remap_observed_labels_to_zero_based: true
+    split:
+      method: repeated_stratified_kfold
+      n_splits: 5
+      n_repeats: 1
+    overrides:
+      token_dim: 4
+      n_heads: 1
+      group_size: 24
+      use_group_reencoding: true
+      use_class_balanced_loss: true
+      batch_size: 2
+      encode_batch_size: 2
+      base_learner_batch: 256
+      pretrain_epochs: 60
+      ensemble_base_epochs: 60
+    notes: Class weights are estimated from each training fold only; never from validation
+      or test labels.
+  kddcup09_churn:
+    source:
+      provider: openml
+      data_id: 1112
+      dataset_name: KDDCup09_churn
+      version: 1
+      url: https://www.openml.org/d/1112
+      loader: sklearn.datasets.fetch_openml
+    shape:
+      n_samples: 50000
+      n_features: 230
+      n_numeric_features: 192
+      n_categorical_features: 38
+      n_classes: 2
+    characteristics:
+    - real
+    - mixed_numeric_categorical
+    - high_dimensional
+    - missing_values
+    - class_imbalance
+    target: CHURN
+    preprocessing:
+      numerical_missing: median_train_only
+      categorical_missing: explicit_missing_level_train_only
+      categorical_unknown_policy: reserve_unknown_index
+      remove_all_missing_features: true
+      remove_constant_features: true
+      scaling: ctre_internal_train_statistics
+      remap_observed_labels_to_zero_based: true
+    split:
+      method: repeated_stratified_kfold
+      n_splits: 5
+      n_repeats: 1
+    overrides:
+      token_dim: 8
+      n_heads: 2
+      group_size: 16
+      use_group_reencoding: true
+      use_class_balanced_loss: true
+      batch_size: 64
+      encode_batch_size: 128
+      base_learner_batch: 2048
+      pretrain_epochs: 60
+      ensemble_base_epochs: 60
+    notes: OpenML ID 1112 exposes 192 numeric and 38 categorical inputs; categorical
+      vocabularies, missing-value statistics, and class weights are fitted on training
+      rows only.
+  aps_failure:
+    source:
+      provider: uci_aps_official
+      dataset_id: 421
+      url: https://archive.ics.uci.edu/dataset/421/aps+failure+at+scania+trucks
+      download_url: https://archive.ics.uci.edu/static/public/421/aps+failure+at+scania+trucks.zip
+    shape:
+      n_samples: 76000
+      n_features: 170
+      n_classes: 2
+      official_train_size: 60000
+      official_test_size: 16000
+      train_positive: 1000
+      train_negative: 59000
+    characteristics:
+    - real
+    - integer
+    - high_dimensional
+    - missing_values
+    - severe_class_imbalance
+    - official_test
+    target: class
+    preprocessing:
+      numerical_missing: median_train_only
+      remove_all_missing_features: true
+      remove_constant_features: true
+      scaling: ctre_internal_train_statistics
+      remap_observed_labels_to_zero_based: true
+    split:
+      method: official
+      official_train_size: 60000
+      official_test_size: 16000
+      official_order: train_then_test
+      validation_fraction_from_train: 0.1
+      validation_stratified: true
+    overrides:
+      token_dim: 4
+      n_heads: 1
+      group_size: 8
+      use_group_reencoding: true
+      use_class_balanced_loss: true
+      batch_size: 64
+      encode_batch_size: 256
+      base_learner_batch: 2048
+      pretrain_epochs: 60
+      ensemble_base_epochs: 60
+    notes: Preserve the official train/test split. Imputation statistics, class weights,
+      grouping, and PCA are fitted without using official test rows.
+  gas_sensor_drift:
+    source:
+      provider: uci_gas_sensor_drift_official
+      dataset_id: 270
+      url: https://archive.ics.uci.edu/dataset/270/gas+sensor+array+drift+dataset+at+different+concentrations
+      download_url: https://archive.ics.uci.edu/static/public/270/gas+sensor+array+drift+dataset+at+different+concentrations.zip
+    shape:
+      n_samples: 13910
+      n_features: 128
+      n_classes: 6
+    characteristics:
+    - real
+    - continuous
+    - moderately_high_dimensional
+    - multiclass
+    - no_missing_values
+    - temporal_sensor_drift
+    target: gas
+    preprocessing:
+      numerical_missing: none
+      remove_constant_features: true
+      scaling: ctre_internal_train_statistics
+      remap_observed_labels_to_zero_based: true
+    split:
+      method: repeated_stratified_kfold
+      n_splits: 5
+      n_repeats: 1
+    overrides:
+      token_dim: 4
+      n_heads: 1
+      group_size: 8
+      use_group_reencoding: true
+      use_class_balanced_loss: true
+      batch_size: 64
+      encode_batch_size: 256
+      base_learner_batch: 2048
+      pretrain_epochs: 60
+      ensemble_base_epochs: 60
+    notes: Random stratified folds measure in-distribution classification. The original
+      ten acquisition batches should be used for a separate temporal-drift generalization
+      experiment.
