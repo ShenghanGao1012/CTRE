@@ -1,0 +1,255 @@
+suite:
+  name: ctre_large_real_regression
+  task: regression
+  objective: Test throughput, generalization, nonlinear interactions, mixed features,
+    and chronological robustness.
+  recommended_order:
+  - ct_slice_localization
+  - blogfeedback
+  - ames_housing
+  - california_housing
+  - superconductivity
+evaluation:
+  primary_metrics:
+  - rmse
+  - mae
+  - r2
+  normalized_metric: rmse_after_train_target_zscore
+  target_transform:
+    method: zscore
+    fit_on: training_split_only
+    inverse_transform_for_original_unit_metrics: true
+  report:
+  - original_unit_metrics
+  - normalized_rmse
+  - training_time_s
+  - peak_gpu_memory_mb
+  leakage_rules:
+  - Time-ordered datasets must use chronological splits, never random row splits.
+  - Fit feature imputation, categorical vocabularies, and target transforms on training
+    data only.
+  - Exclude simultaneous alternative target columns unless explicitly testing multi-target
+    leakage.
+model_defaults:
+  token_dim: 32
+  n_heads: 4
+  n_layers: 3
+  ffn_factor: 4.0
+  dropout: 0.1
+  attn_dropout: 0.0
+  mask_ratio: 0.3
+  lambda_con: 0.5
+  n_members: 8
+  pca_variance_threshold: 0.95
+  pca_min_components: 1
+  grouping_eta: 0.3
+  grouping_tau: 1.0
+  lambda_reuse: 0.5
+  use_val_weights: true
+  ensemble_temperature: 1.0
+  use_group_reencoding: false
+  pretrain_epochs: 60
+  ensemble_base_epochs: 50
+  lr_pretrain: 0.001
+  lr_base: 0.001
+  batch_size: 512
+  encode_batch_size: 512
+  base_learner_batch: 4096
+datasets:
+  ct_slice_localization:
+    source:
+      provider: uci_ct_slice
+      dataset_id: 206
+      url: https://archive.ics.uci.edu/dataset/206/relative+location+of+ct+slices+on+axial+axis
+      download_url: https://archive.ics.uci.edu/static/public/206/relative+location+of+ct+slices+on+axial+axis.zip
+    shape:
+      n_samples: 53500
+      n_features_after_id_exclusion: 384
+      n_patient_ids_in_downloaded_file: 97
+    characteristics:
+    - real
+    - high_dimensional
+    - grouped_by_patient
+    - no_missing_values
+    target: reference
+    preprocessing:
+      exclude_from_features:
+      - patientId
+      scaling: ctre_internal_train_statistics
+    split:
+      method: repeated_group_holdout
+      group_column: patientId
+      test_fraction: 0.2
+      validation_fraction_from_remaining: 0.15
+    overrides:
+      token_dim: 8
+      n_heads: 2
+      group_size: 16
+      use_group_reencoding: true
+      batch_size: 32
+      encode_batch_size: 64
+      base_learner_batch: 2048
+      pretrain_epochs: 60
+      ensemble_base_epochs: 50
+    notes: All outer and tuning partitions are patient-disjoint; patientId is never
+      used as an input feature.
+  blogfeedback:
+    source:
+      provider: uci_blogfeedback
+      dataset_id: 304
+      url: https://archive.ics.uci.edu/dataset/304/blogfeedback
+      download_url: https://archive.ics.uci.edu/static/public/304/blogfeedback.zip
+    shape:
+      n_samples: 60021
+      n_features: 280
+      official_train_samples: 52397
+      official_test_samples: 7624
+    characteristics:
+    - real
+    - integer
+    - binary
+    - high_dimensional
+    - chronological
+    - no_missing_values
+    - heavy_tailed_target
+    target: comments_next_24h
+    preprocessing:
+      scaling: ctre_internal_train_statistics
+      target_transform: train_only_zscore
+      report_rounded_prediction_rmse: true
+    split:
+      method: official_temporal_blocks
+      n_test_blocks: 5
+      files_per_test_block: 12
+      validation_fraction_from_train: 0.15
+    overrides:
+      token_dim: 8
+      n_heads: 2
+      group_size: 16
+      use_group_reencoding: true
+      batch_size: 32
+      encode_batch_size: 64
+      base_learner_batch: 2048
+      pretrain_epochs: 60
+      ensemble_base_epochs: 50
+    notes: Five evaluation blocks are formed from the 60 official chronological test
+      files; random test splitting is forbidden.
+  ames_housing:
+    source:
+      provider: openml
+      dataset_name: house_prices
+      version: 1
+      url: https://www.openml.org/d/42165
+      loader: sklearn.datasets.fetch_openml
+    shape:
+      n_samples: 1460
+      n_raw_features: 79
+    characteristics:
+    - real
+    - cross_sectional
+    - mixed_numeric_categorical
+    - missing_values
+    target: SalePrice
+    preprocessing:
+      exclude_from_features:
+      - Id
+      categorical_unknown_policy: reserve_unknown_index
+      missing_numeric: train_median
+      missing_categorical: train_missing_token
+      scaling: ctre_internal_train_statistics
+    split:
+      method: repeated_random_holdout
+      seeds:
+      - 42
+      - 52
+      - 62
+      - 72
+      - 82
+      train_fraction: 0.65
+      validation_fraction: 0.15
+      test_fraction: 0.2
+    overrides:
+      token_dim: 8
+      group_size: 8
+      use_group_reencoding: true
+      pretrain_epochs: 75
+      batch_size: 128
+      encode_batch_size: 256
+  california_housing:
+    source:
+      provider: sklearn
+      loader: sklearn.datasets.fetch_california_housing
+      url: https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_california_housing.html
+    shape:
+      n_samples: 20640
+      n_features: 8
+    characteristics:
+    - real
+    - cross_sectional
+    - no_missing_values
+    target: median_house_value
+    preprocessing:
+      scaling: ctre_internal_train_statistics
+    split:
+      method: repeated_random_holdout
+      seeds:
+      - 42
+      - 52
+      - 62
+      - 72
+      - 82
+      train_fraction: 0.65
+      validation_fraction: 0.15
+      test_fraction: 0.2
+    overrides:
+      token_dim: 4
+      group_size: 2
+      use_group_reencoding: true
+      pretrain_epochs: 75
+  superconductivity:
+    source:
+      provider: uci
+      dataset_id: 464
+      url: https://archive.ics.uci.edu/dataset/464/superconductivty+data
+      loader: ucimlrepo.fetch_ucirepo
+    shape:
+      n_samples: 21263
+      n_raw_features: 81
+      n_features_used: 81
+      n_categorical_features: 0
+      n_continuous_features: 81
+    characteristics:
+    - real
+    - continuous
+    - high_dimensional
+    - nonlinear_regression
+    - no_missing_values
+    target: critical_temp
+    preprocessing:
+      missing_numeric: train_median
+      scaling: ctre_internal_train_statistics
+      target_transform: train_only_zscore
+      remove_constant_features: true
+    split:
+      method: repeated_random_holdout
+      seeds:
+      - 42
+      - 52
+      - 62
+      - 72
+      - 82
+      train_fraction: 0.65
+      validation_fraction: 0.15
+      test_fraction: 0.2
+    overrides:
+      token_dim: 8
+      n_heads: 2
+      group_size: 8
+      use_group_reencoding: true
+      batch_size: 256
+      encode_batch_size: 512
+      base_learner_batch: 4096
+      pretrain_epochs: 60
+      ensemble_base_epochs: 50
+    notes: UCI ID 464 contains 81 numeric material descriptors; preprocessing and
+      target normalization are fitted independently inside each training split.
